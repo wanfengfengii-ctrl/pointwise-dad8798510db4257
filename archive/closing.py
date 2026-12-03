@@ -9,6 +9,7 @@ from player.state import close_device_state
 from scores.editions import read_edition
 from sessions.lifecycle import finish_run, mark_waiting_to_close, read_run
 from sessions.order_results import list_receipts
+from sessions.shared_cues import build_shared_cue_entry, shared_close_pending
 from sessions.tempo_orders import list_tempo_orders
 
 
@@ -33,6 +34,10 @@ def close_run(db: sqlite3.Connection, run_id: str, close_id: str) -> ClosingResu
     previous = read_frozen_book(db, book_id)
     if previous is not None:
         return ClosingResult(run_id, 'closed', previous)
+    if shared_close_pending(db, run_id):
+        # Both sides of the shared sheet must have a settled designated beat.
+        mark_waiting_to_close(db, run_id)
+        return ClosingResult(run_id, 'waiting', None)
     orders = list_tempo_orders(db, run_id)
     receipts = list_receipts(db, run_id)
     if {order.order_id for order in orders} != {receipt.order_id for receipt in receipts}:
@@ -40,7 +45,8 @@ def close_run(db: sqlite3.Connection, run_id: str, close_id: str) -> ClosingResu
         return ClosingResult(run_id, 'waiting', None)
     edition = read_edition(db, run.edition_id)
     evidence = reconcile_run(run, edition, read_heard(db, run_id), receipts)
-    book = build_book(book_id, close_id, evidence)
+    shared_cue = build_shared_cue_entry(db, run_id)
+    book = build_book(book_id, close_id, evidence, shared_cue)
     store_frozen_book(db, book)
     close_device_state(db, run_id)
     finish_run(db, run_id)

@@ -92,6 +92,48 @@ CREATE TABLE IF NOT EXISTS books (
     close_id TEXT NOT NULL UNIQUE REFERENCES close_requests(close_id),
     payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shared_cue_sheets (
+    shared_id TEXT PRIMARY KEY,
+    policy TEXT NOT NULL CHECK (policy IN ('first_arrival', 'b_priority')),
+    at TEXT NOT NULL,
+    a_run_id TEXT NOT NULL REFERENCES runs(run_id),
+    a_beat INTEGER NOT NULL CHECK (a_beat >= 1),
+    a_accent TEXT NOT NULL CHECK (a_accent IN ('strong', 'weak')),
+    b_run_id TEXT NOT NULL REFERENCES runs(run_id),
+    b_beat INTEGER NOT NULL CHECK (b_beat >= 1),
+    b_accent TEXT NOT NULL CHECK (b_accent IN ('strong', 'weak'))
+);
+CREATE TABLE IF NOT EXISTS shared_cue_sides (
+    shared_id TEXT NOT NULL REFERENCES shared_cue_sheets(shared_id),
+    side TEXT NOT NULL CHECK (side IN ('a', 'b')),
+    run_id TEXT NOT NULL REFERENCES runs(run_id),
+    beat INTEGER NOT NULL CHECK (beat >= 1),
+    state TEXT NOT NULL CHECK (state IN ('pending', 'heard', 'missed', 'separated')),
+    arrived_at TEXT,
+    sound_id TEXT,
+    PRIMARY KEY (shared_id, side),
+    UNIQUE (run_id)
+);
+CREATE TABLE IF NOT EXISTS shared_sounds (
+    sound_id TEXT PRIMARY KEY,
+    shared_id TEXT NOT NULL REFERENCES shared_cue_sheets(shared_id),
+    at TEXT NOT NULL,
+    accent TEXT NOT NULL CHECK (accent IN ('strong', 'weak')),
+    origin_run_id TEXT NOT NULL REFERENCES runs(run_id),
+    origin_beat INTEGER NOT NULL CHECK (origin_beat >= 1),
+    origin_seq INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shared_local_actions (
+    run_id TEXT NOT NULL REFERENCES runs(run_id),
+    action_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('advance', 'pause', 'resume')),
+    at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('waiting', 'applied')),
+    response TEXT NOT NULL,
+    pending_beat INTEGER,
+    pending_at TEXT,
+    PRIMARY KEY (run_id, action_id)
+);
 """
 
 

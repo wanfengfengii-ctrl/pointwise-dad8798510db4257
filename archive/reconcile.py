@@ -34,7 +34,9 @@ def reconcile_run(run: Run, edition: Edition, cues: list[Cue],
     for seq, cue in enumerate(cues, 1):
         if (cue.run_id, cue.edition_id, cue.seq) != (run.run_id, run.edition_id, seq):
             raise RuntimeError('cue identity or playback sequence does not reconcile')
-        if cue.position != classify_beat(edition.proof.beat_map, seq):
+        # seq numbers the cues actually heard in order; beat keeps the frozen
+        # score numbering, so a missed shared beat may leave a seq gap.
+        if cue.position != classify_beat(edition.proof.beat_map, cue.position.beat):
             raise RuntimeError('cue position contradicts the frozen score')
         if previous_time is not None and cue.at <= previous_time:
             raise RuntimeError('cue times are outside playback order')

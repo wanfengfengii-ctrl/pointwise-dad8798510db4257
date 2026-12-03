@@ -10,13 +10,18 @@ from archive.closing import close_run
 from archive.lookup import get_book
 from cues.readback import read_heard
 from player.clock import LocalClock
-from player.transport import apply_local_action
 from scores.editions import publish_edition
 from scores.preview import make_preview
 from sessions.database import Conflict, Store
 from sessions.dispatch import LocalTempoPort, TempoPort, deliver_tempo, query_tempo_observation
 from sessions.opening import open_run
 from sessions.order_results import get_order_status, record_receipt
+from sessions.shared_cues import (
+    apply_local_http,
+    read_shared_cue,
+    register_shared_cue,
+    resolve_policy,
+)
 from sessions.tempo_orders import read_tempo_order, register_tempo_order
 
 
@@ -46,9 +51,10 @@ def _order_view(order_id, receipt):
 
 
 class _RehearsalServer(ThreadingHTTPServer):
-    def __init__(self, port: int, store: Store, tempo_port: TempoPort):
+    def __init__(self, port: int, store: Store, tempo_port: TempoPort, policy: str):
         self.store = store
         self.tempo_port = tempo_port
+        self.policy = policy
         super().__init__(('127.0.0.1', port), RehearsalHandler)
 
 
@@ -100,10 +106,13 @@ class RehearsalHandler(BaseHTTPRequestHandler):
                 return {'run_id': run_id, 'cues': [cue.as_dict() for cue in read_heard(db, run_id)]}
             if path == '/book':
                 return get_book(db, _parameter(parameters, 'book_id')).as_dict()
+            if path == '/shared-cues':
+                return read_shared_cue(db, _parameter(parameters, 'shared_id'))
         raise KeyError('unknown GET path')
 
     def _post(self, path: str, parameters: dict):
-        if path not in ('/preview', '/publish', '/open', '/local', '/change', '/close'):
+        if path not in ('/preview', '/publish', '/open', '/local', '/change', '/close',
+                        '/shared-cues'):
             raise KeyError('unknown POST path')
         body = self._body()
 
@@ -112,6 +121,9 @@ class RehearsalHandler(BaseHTTPRequestHandler):
 
         if path == '/change':
             return self._change(text('run_id'), text('order_id'), body.get('beat_length'))
+        if path == '/shared-cues':
+            with self.server.store.write() as db:
+                return register_shared_cue(db, body, self.server.policy)
         with self.server.store.write() as db:
             if path == '/preview':
                 return make_preview(db, text('draft_id'), text('title'), body.get('bars'),
@@ -122,8 +134,9 @@ class RehearsalHandler(BaseHTTPRequestHandler):
                 run, edition = open_run(db, text('edition_id'), text('opening_id'))
                 return {'run_id': run.run_id, 'state': run.state, 'edition': edition.as_dict()}
             if path == '/local':
-                state, cues = apply_local_action(db, text('run_id'), text('action'), body.get('at'))
-                return {'position': state.as_dict(), 'cues': [cue.as_dict() for cue in cues]}
+                return apply_local_http(
+                    db, text('run_id'), text('action'), body.get('at'), body.get('action_id'),
+                )
             return close_run(db, text('run_id'), text('close_id')).as_dict()
 
     def _change(self, run_id: str, order_id: str, length: object):
@@ -155,19 +168,25 @@ class RehearsalHandler(BaseHTTPRequestHandler):
 
 
 def create_server(database: str | Path, port: int = 0, *, clock: LocalClock | None = None,
-                  wrap_port: Callable[[TempoPort], TempoPort] | None = None) -> _RehearsalServer:
+                  wrap_port: Callable[[TempoPort], TempoPort] | None = None,
+                  policy: str | None = None, **extra) -> _RehearsalServer:
+    if policy is None:
+        policy = extra.get('shared_policy') or extra.get('cue_policy')
+    policy = resolve_policy(policy)
     store = Store(database)
     local = LocalTempoPort(store, clock)
     tempo_port = wrap_port(local) if wrap_port is not None else local
-    return _RehearsalServer(port, store, tempo_port)
+    return _RehearsalServer(port, store, tempo_port, policy)
 
 
 def main():
     parser = argparse.ArgumentParser(description='Serve the rehearsal API on the loopback interface')
     parser.add_argument('--db', required=True, type=Path)
     parser.add_argument('--port', default=8765, type=int)
+    parser.add_argument('--policy', choices=('first_arrival', 'b_priority'), default=None,
+                        help='classroom-wide shared-cue policy (defaults to SHARED_CUE_POLICY or first_arrival)')
     options = parser.parse_args()
-    with create_server(options.db, options.port) as server:
+    with create_server(options.db, options.port, policy=options.policy) as server:
         print(f'http://127.0.0.1:{server.server_port}', flush=True)
         try:
             server.serve_forever()

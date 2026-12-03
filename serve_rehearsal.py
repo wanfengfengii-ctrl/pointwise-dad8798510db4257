@@ -16,8 +16,10 @@ def main():
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--host", choices=("127.0.0.1",), required=True)
     parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--policy", choices=("first_arrival", "b_priority"), default=None,
+                        help="classroom-wide shared-cue policy (defaults to SHARED_CUE_POLICY or first_arrival)")
     options = parser.parse_args()
-    with create_server(options.db, options.port) as server:
+    with create_server(options.db, options.port, policy=options.policy) as server:
         server.RequestHandlerClass = ReadyHandler
         print(f"http://{options.host}:{server.server_port}", flush=True)
         try:

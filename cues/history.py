@@ -15,14 +15,18 @@ class Cue:
     position: CuePosition
     at: Fraction
     source: CueSource
+    sound_id: str | None = None
 
     def as_dict(self):
-        return {
+        data = {
             'run_id': self.run_id, 'seq': self.seq, 'edition_id': self.edition_id,
             'beat': self.position.beat, 'bar': self.position.bar,
             'bar_beat': self.position.bar_beat, 'accent': self.position.accent,
             'at': encode_rational(self.at), 'source': self.source.as_dict(),
         }
+        if self.sound_id is not None:
+            data['sound_id'] = self.sound_id
+        return data
 
 
 def _cue(row: sqlite3.Row) -> Cue:

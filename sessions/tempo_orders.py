@@ -28,6 +28,10 @@ def register_tempo_order(db: sqlite3.Connection, run_id: str, order_id: str,
         return order
     if read_run(db, run_id).state == 'closed':
         raise Conflict('rehearsal is closed')
+    if db.execute(
+        'SELECT 1 FROM shared_cue_sides WHERE run_id = ? LIMIT 1', (run_id,),
+    ).fetchone() is not None:
+        raise Conflict('shared-cue rehearsals reject tempo changes')
     db.execute('INSERT INTO tempo_orders VALUES (?, ?, ?)', (
         order.order_id, order.run_id, encode_rational(order.beat_length),
     ))
